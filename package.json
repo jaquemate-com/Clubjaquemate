@@ -1,0 +1,13 @@
+{
+  "description": "Jaque Mate: ajedrez en línea con salas privadas para invitar a un amigo con un enlace.",
+  "engines": {
+    "node": ">=18"
+  },
+  "name": "jaque-mate",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "version": "0.1.0"
+}
