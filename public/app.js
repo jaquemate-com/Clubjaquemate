@@ -526,11 +526,10 @@ function init() {
   // Reconexión automática: si venimos de un enlace de invitación o ya
   // estábamos en una sala, intenta volver a entrar.
   const saved = loadSession();
-  if (salaParam && saved && saved.code === salaParam) {
+  if (salaParam) {
+    // Enlace de invitación: entrar directo a la sala, sin escribir nada.
+    // El nombre guardado se usa si existe; si no, el servidor pone uno.
     joinRoom(salaParam);
-  } else if (salaParam) {
-    showHomeError('');
-    $('name-input').focus();
   }
 }
 
