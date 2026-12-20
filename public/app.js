@@ -92,7 +92,12 @@ const SERVER_ERRORS_EN = {
   'No hay una oferta de tablas del rival.': 'There is no draw offer from your opponent.',
   'La revancha es al terminar la partida.': 'Rematches are available when the game ends.',
 };
-let lang = localStorage.getItem('jaquemate-lang') === 'en' ? 'en' : 'es';
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch { /* sin almacenamiento */ } },
+  remove(k) { try { localStorage.removeItem(k); } catch { /* sin almacenamiento */ } },
+};
+let lang = store.get('jaquemate-lang') === 'en' ? 'en' : 'es';
 function t(key) { return STRINGS[lang][key]; }
 function translateError(msg) {
   return lang === 'en' ? (SERVER_ERRORS_EN[msg] || msg) : msg;
@@ -122,11 +127,11 @@ let events = null;    // EventSource
 let pendingPromotion = null;
 
 function saveSession() {
-  if (session) localStorage.setItem('jaquemate-session', JSON.stringify(session));
-  else localStorage.removeItem('jaquemate-session');
+  if (session) store.set('jaquemate-session', JSON.stringify(session));
+  else store.remove('jaquemate-session');
 }
 function loadSession() {
-  try { return JSON.parse(localStorage.getItem('jaquemate-session')); } catch { return null; }
+  try { return JSON.parse(store.get('jaquemate-session')); } catch { return null; }
 }
 
 async function api(path, body) {
@@ -157,7 +162,7 @@ function showGameError(msg) {
 async function createRoom() {
   showHomeError('');
   const name = $('name-input').value.trim();
-  localStorage.setItem('jaquemate-name', name);
+  store.set('jaquemate-name', name);
   try {
     const data = await api('/api/rooms', { name });
     enterRoom(data);
@@ -167,7 +172,7 @@ async function createRoom() {
 async function joinRoom(code) {
   showHomeError('');
   const name = $('name-input').value.trim();
-  localStorage.setItem('jaquemate-name', name);
+  store.set('jaquemate-name', name);
   const saved = loadSession();
   const token = saved && saved.code === code ? saved.token : undefined;
   try {
@@ -470,10 +475,10 @@ function init() {
   applyLang();
   $('lang-btn').addEventListener('click', () => {
     lang = lang === 'es' ? 'en' : 'es';
-    localStorage.setItem('jaquemate-lang', lang);
+    store.set('jaquemate-lang', lang);
     applyLang();
   });
-  const savedName = localStorage.getItem('jaquemate-name') || '';
+  const savedName = store.get('jaquemate-name') || '';
   $('name-input').value = savedName;
 
   const params = new URLSearchParams(location.search);
