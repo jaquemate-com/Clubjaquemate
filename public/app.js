@@ -134,7 +134,7 @@ function loadSession() {
   try { return JSON.parse(store.get('jaquemate-session')); } catch { return null; }
 }
 
-async function api(path, body) {
+async function apiCall(path, body) {
   const res = await fetch(path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -164,7 +164,7 @@ async function createRoom() {
   const name = $('name-input').value.trim();
   store.set('jaquemate-name', name);
   try {
-    const data = await api('/api/rooms', { name });
+    const data = await apiCall('/api/rooms', { name });
     enterRoom(data);
   } catch (err) { showHomeError(err.message); }
 }
@@ -176,7 +176,7 @@ async function joinRoom(code) {
   const saved = loadSession();
   const token = saved && saved.code === code ? saved.token : undefined;
   try {
-    const data = await api(`/api/rooms/${encodeURIComponent(code)}/join`, { name, token });
+    const data = await apiCall(`/api/rooms/${encodeURIComponent(code)}/join`, { name, token });
     enterRoom(data);
   } catch (err) { showHomeError(err.message); }
 }
@@ -425,7 +425,7 @@ function onSquareClick(i) {
 
 async function sendMove(from, to, promotion) {
   try {
-    const data = await api(`/api/rooms/${session.code}/move`, {
+    const data = await apiCall(`/api/rooms/${session.code}/move`, {
       token: session.token,
       from: window.Chess.sqName(from),
       to: window.Chess.sqName(to),
@@ -464,7 +464,7 @@ function showPromotion() {
 
 async function roomAction(action) {
   try {
-    const data = await api(`/api/rooms/${session.code}/${action}`, { token: session.token });
+    const data = await apiCall(`/api/rooms/${session.code}/${action}`, { token: session.token });
     applyState(data.state);
   } catch (err) { showGameError(err.message); }
 }
