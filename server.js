@@ -139,7 +139,7 @@ const MIME = {
 };
 
 function serveStatic(req, res, pathname) {
-  const file = pathname === '/' ? 'index.html' : pathname.slice(1);
+  const file = (pathname === '/' || pathname.startsWith('/sala/')) ? 'index.html' : pathname.slice(1);
   // chess.js se comparte con el navegador para mostrar jugadas posibles.
   const fullPath = file === 'chess.js'
     ? path.join(__dirname, 'chess.js')

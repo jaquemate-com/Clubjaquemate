@@ -477,7 +477,8 @@ function init() {
   $('name-input').value = savedName;
 
   const params = new URLSearchParams(location.search);
-  const salaParam = (params.get('sala') || '').toUpperCase();
+  const pathMatch = location.pathname.match(/^\/sala\/([A-Za-z0-9]+)/);
+  const salaParam = (params.get('sala') || (pathMatch && pathMatch[1]) || '').toUpperCase();
   if (salaParam) $('code-input').value = salaParam;
 
   $('create-btn').addEventListener('click', createRoom);
