@@ -8,8 +8,14 @@ const $ = id => document.getElementById(id);
 const STRINGS = {
   es: {
     tagline: 'Ajedrez en línea con amigos',
-    homeTitle: 'Juega con un amigo, estés donde estés',
-    homeLead: 'Crea una sala privada y comparte el enlace o el código. Tu amigo entra desde su teléfono o computadora y a jugar, sin crear cuenta.',
+    homeTitle: 'Juega ajedrez, estés donde estés',
+    homeLead: 'Juega solo contra la computadora, o crea una sala privada y comparte el enlace o el código para jugar con un amigo, sin crear cuenta.',
+    playComputer: '♞ Jugar contra la computadora', orPlayFriend: 'o juega con un amigo',
+    computer: 'Computadora', player: 'Jugador', newGame: 'Nueva partida',
+    computerThinking: 'La computadora está pensando…',
+    computerDeclinesDraw: 'La computadora no acepta las tablas todavía.',
+    confirmNewGame: '¿Empezar una partida nueva? Se pierden las jugadas de esta.',
+    leaveGame: 'Salir de la partida',
     yourName: 'Tu nombre', namePlaceholder: 'Ej.: Javier',
     createRoom: 'Crear una sala privada', orJoin: 'o únete a una sala',
     roomCode: 'Código de la sala', codePlaceholder: 'Ej.: K7QX2M',
@@ -45,8 +51,14 @@ const STRINGS = {
   },
   en: {
     tagline: 'Online chess with friends',
-    homeTitle: 'Play a friend, wherever you are',
-    homeLead: 'Create a private room and share the link or code. Your friend joins from their phone or computer and you play — no account needed.',
+    homeTitle: 'Play chess, wherever you are',
+    homeLead: 'Play solo against the computer, or create a private room and share the link or code to play a friend — no account needed.',
+    playComputer: '♞ Play against the computer', orPlayFriend: 'or play with a friend',
+    computer: 'Computer', player: 'Player', newGame: 'New game',
+    computerThinking: 'The computer is thinking…',
+    computerDeclinesDraw: 'The computer does not accept a draw yet.',
+    confirmNewGame: 'Start a new game? The moves in this one will be lost.',
+    leaveGame: 'Leave game',
     yourName: 'Your name', namePlaceholder: 'E.g. Alex',
     createRoom: 'Create a private room', orJoin: 'or join a room',
     roomCode: 'Room code', codePlaceholder: 'E.g. K7QX2M',
@@ -125,6 +137,14 @@ let selected = null;  // casilla seleccionada (índice)
 let legalCache = [];  // jugadas legales de mi color según el estado actual
 let events = null;    // EventSource
 let pendingPromotion = null;
+let localGame = false;      // partida local contra la computadora
+let localEngine = null;     // estado del motor (chess.js) en modo local
+let localYou = 'w';         // color del jugador en modo local
+let localPlayerName = '';   // nombre elegido; '' = usar el texto por defecto
+let localHistory = [];
+let localLastMove = null;
+let localThinking = false;
+let localGameId = 0;        // invalida temporizadores de partidas viejas
 
 function saveSession() {
   if (session) store.set('jaquemate-session', JSON.stringify(session));
@@ -182,6 +202,7 @@ async function joinRoom(code) {
 }
 
 function enterRoom(data) {
+  localGame = false; localEngine = null; localThinking = false; localGameId++;
   session = { code: data.code, token: data.token, color: data.color };
   saveSession();
   history.replaceState(null, '', `/sala/${data.code}`);
@@ -194,6 +215,7 @@ function enterRoom(data) {
 function leaveRoom() {
   if (events) events.close();
   events = null; session = null; state = null; selected = null;
+  localGame = false; localEngine = null; localThinking = false; localGameId++;
   saveSession();
   history.replaceState(null, '', '/');
   $('game').hidden = true;
@@ -220,7 +242,7 @@ function computeLegal() {
   if (!myTurn()) return;
   // Reconstruye el estado del motor para mostrar destinos posibles.
   // La validación que cuenta es la del servidor.
-  const engineState = {
+  const engineState = localGame && localEngine ? localEngine : {
     board: state.board.slice(), turn: state.turn,
     castling: state.castling, ep: state.ep, half: 0, full: 1,
   };
@@ -253,7 +275,7 @@ function render() {
   if (!state) return;
   $('invite-code').textContent = state.code;
   const waiting = state.status === 'waiting';
-  $('invite-box').hidden = !waiting;
+  $('invite-box').hidden = localGame || !waiting;
   if (waiting) $('invite-hint').textContent = t('waitingHint');
 
   renderPlayerBar($('player-top'), state.you === 'w' ? 'b' : 'w');
@@ -266,16 +288,25 @@ function render() {
   const finished = state.status === 'finished';
   $('draw-btn').hidden = !playing;
   $('resign-btn').hidden = !playing;
-  $('rematch-btn').hidden = !finished;
-  $('rematch-btn').disabled = state.rematchOfferBy === state.you;
-  $('rematch-btn').textContent = state.rematchOfferBy === state.you ? t('rematchAsked') : t('askRematch');
+  $('rematch-btn').hidden = localGame ? false : !finished;
+  $('rematch-btn').disabled = !localGame && state.rematchOfferBy === state.you;
+  $('rematch-btn').textContent = localGame
+    ? t('newGame')
+    : (state.rematchOfferBy === state.you ? t('rematchAsked') : t('askRematch'));
+  $('leave-btn').textContent = localGame ? t('leaveGame') : t('leaveRoom');
+  if (localGame) {
+    // Nombres al día si cambia el idioma a mitad de partida.
+    const comp = localYou === 'w' ? 'b' : 'w';
+    if (state.players[comp]) state.players[comp].name = t('computer');
+    if (!localPlayerName && state.players[localYou]) state.players[localYou].name = t('player');
+  }
 
   const rivalOfferedDraw = playing && state.drawOfferBy && state.drawOfferBy !== state.you;
   $('draw-banner').hidden = !rivalOfferedDraw;
   if (rivalOfferedDraw) {
     $('draw-banner-text').textContent = t('drawOfferedToMe')(rivalName());
   }
-  $('rematch-banner').hidden = !(finished && state.rematchOfferBy && state.rematchOfferBy !== state.you);
+  $('rematch-banner').hidden = localGame || !(finished && state.rematchOfferBy && state.rematchOfferBy !== state.you);
 }
 
 function rivalName() {
@@ -376,7 +407,9 @@ function renderStatus() {
     return;
   }
   const checkNote = state.check ? t('check') : '';
-  if (state.drawOfferBy === state.you) {
+  if (localGame && localThinking) {
+    el.textContent = t('computerThinking');
+  } else if (state.drawOfferBy === state.you) {
     el.textContent = t('drawOfferedByMe');
   } else if (myTurn()) {
     el.textContent = `${t('yourTurn')}${checkNote}`;
@@ -424,6 +457,7 @@ function onSquareClick(i) {
 }
 
 async function sendMove(from, to, promotion) {
+  if (localGame) { localHumanMove(from, to, promotion); return; }
   try {
     const data = await apiCall(`/api/rooms/${session.code}/move`, {
       token: session.token,
@@ -462,6 +496,244 @@ function showPromotion() {
   $('promotion').hidden = false;
 }
 
+/* ---------- Partida local contra la computadora ---------- */
+
+function startLocalGame(youColor) {
+  if (events) events.close();
+  events = null; session = null; selected = null;
+  localGame = true;
+  localGameId++;
+  localYou = youColor || 'w';
+  localPlayerName = $('name-input').value.trim();
+  if (localPlayerName) store.set('jaquemate-name', localPlayerName);
+  localEngine = window.Chess.initialState();
+  localHistory = [];
+  localLastMove = null;
+  localThinking = false;
+  history.replaceState(null, '', '/');
+  $('home').hidden = true;
+  $('game').hidden = false;
+  syncLocalState();
+  maybeComputerMove();
+}
+
+function syncLocalState(finished) {
+  const status = window.Chess.gameStatus(localEngine);
+  const comp = localYou === 'w' ? 'b' : 'w';
+  const players = {};
+  players[localYou] = { name: localPlayerName || t('player'), connected: true };
+  players[comp] = { name: t('computer'), connected: true };
+  applyState({
+    code: 'LOCAL', you: localYou, players,
+    board: localEngine.board.slice(), turn: localEngine.turn,
+    castling: { ...localEngine.castling }, ep: localEngine.ep,
+    check: status.check,
+    status: finished ? 'finished' : (status.over ? 'finished' : 'playing'),
+    result: finished ? finished.result : status.result,
+    endReason: finished ? finished.reason : status.reason,
+    drawOfferBy: null, rematchOfferBy: null,
+    history: localHistory.slice(), lastMove: localLastMove,
+  });
+}
+
+function localHumanMove(from, to, promotion) {
+  if (!localGame || localThinking || localEngine.turn !== localYou) return;
+  let applied;
+  try {
+    applied = window.Chess.applyMove(localEngine, {
+      from: window.Chess.sqName(from),
+      to: window.Chess.sqName(to),
+      promotion: promotion || undefined,
+    });
+  } catch { return; }
+  localEngine = applied.state;
+  localHistory.push(applied.san);
+  localLastMove = applied.move;
+  syncLocalState();
+  maybeComputerMove();
+}
+
+function maybeComputerMove() {
+  if (!localGame || localEngine.turn === localYou) return;
+  if (window.Chess.gameStatus(localEngine).over) return;
+  const id = localGameId;
+  localThinking = true;
+  render();
+  setTimeout(() => {
+    if (!localGame || id !== localGameId) return;
+    const move = chooseComputerMove(localEngine);
+    localThinking = false;
+    if (!move) { syncLocalState(); return; }
+    const applied = window.Chess.applyMove(localEngine, {
+      from: window.Chess.sqName(move.from),
+      to: window.Chess.sqName(move.to),
+      promotion: move.promotion || undefined,
+    });
+    localEngine = applied.state;
+    localHistory.push(applied.san);
+    localLastMove = applied.move;
+    syncLocalState();
+  }, 350);
+}
+
+function localResign() {
+  if (!localGame || state.status !== 'playing') return;
+  localThinking = false; localGameId++;
+  syncLocalState({ result: localYou === 'w' ? '0-1' : '1-0', reason: 'resign' });
+}
+
+function localOfferDraw() {
+  if (!localGame || state.status !== 'playing' || localThinking) return;
+  // La computadora acepta si no va claramente mejor (eval. desde su lado).
+  const comp = localYou === 'w' ? 'b' : 'w';
+  const score = evaluateBoard(localEngine) * (comp === 'w' ? 1 : -1);
+  if (score <= 80) {
+    localGameId++;
+    syncLocalState({ result: '1/2-1/2', reason: 'draw-agreement' });
+  } else {
+    showGameError(t('computerDeclinesDraw'));
+  }
+}
+
+function localNewGame() {
+  // Nueva partida intercambiando colores, como la revancha en línea.
+  startLocalGame(localYou === 'w' ? 'b' : 'w');
+}
+
+/* Motor sencillo: minimax con poda alfa-beta, profundidad 3. */
+const PIECE_VALUES = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 20000 };
+// Tablas posicionales desde el lado blanco (a8..h1); negras se espejan.
+const PST = {
+  p: [0,0,0,0,0,0,0,0, 50,50,50,50,50,50,50,50, 10,10,20,30,30,20,10,10,
+      5,5,10,25,25,10,5,5, 0,0,0,20,20,0,0,0, 5,-5,-10,0,0,-10,-5,5,
+      5,10,10,-20,-20,10,10,5, 0,0,0,0,0,0,0,0],
+  n: [-50,-40,-30,-30,-30,-30,-40,-50, -40,-20,0,0,0,0,-20,-40,
+      -30,0,10,15,15,10,0,-30, -30,5,15,20,20,15,5,-30,
+      -30,0,15,20,20,15,0,-30, -30,5,10,15,15,10,5,-30,
+      -40,-20,0,5,5,0,-20,-40, -50,-40,-30,-30,-30,-30,-40,-50],
+  b: [-20,-10,-10,-10,-10,-10,-10,-20, -10,0,0,0,0,0,0,-10,
+      -10,0,5,10,10,5,0,-10, -10,5,5,10,10,5,5,-10,
+      -10,0,10,10,10,10,0,-10, -10,10,10,10,10,10,10,-10,
+      -10,5,0,0,0,0,5,-10, -20,-10,-10,-10,-10,-10,-10,-20],
+  r: [0,0,0,0,0,0,0,0, 5,10,10,10,10,10,10,5, -5,0,0,0,0,0,0,-5,
+      -5,0,0,0,0,0,0,-5, -5,0,0,0,0,0,0,-5, -5,0,0,0,0,0,0,-5,
+      -5,0,0,0,0,0,0,-5, 0,0,0,5,5,0,0,0],
+  q: [-20,-10,-10,-5,-5,-10,-10,-20, -10,0,0,0,0,0,0,-10,
+      -10,0,5,5,5,5,0,-10, -5,0,5,5,5,5,0,-5, 0,0,5,5,5,5,0,-5,
+      -10,5,5,5,5,5,0,-10, -10,0,5,0,0,0,0,-10, -20,-10,-10,-5,-5,-10,-10,-20],
+  k: [-30,-40,-40,-50,-50,-40,-40,-30, -30,-40,-40,-50,-50,-40,-40,-30,
+      -30,-40,-40,-50,-50,-40,-40,-30, -30,-40,-40,-50,-50,-40,-40,-30,
+      -20,-30,-30,-40,-40,-30,-30,-20, -10,-20,-20,-20,-20,-20,-20,-10,
+      20,20,0,0,0,0,20,20, 20,30,10,0,0,10,30,20],
+};
+
+function evaluateBoard(engine) {
+  let score = 0;
+  for (let i = 0; i < 64; i++) {
+    const piece = engine.board[i];
+    if (!piece) continue;
+    const type = piece.toLowerCase();
+    if (piece === piece.toUpperCase()) score += PIECE_VALUES[type] + PST[type][i];
+    else score -= PIECE_VALUES[type] + PST[type][(7 - Math.floor(i / 8)) * 8 + (i % 8)];
+  }
+  return score; // positivo = mejor para blancas
+}
+
+// Aplica una jugada legal sin generar SAN (rápido, para la búsqueda).
+function applyEngineMove(engine, move) {
+  const next = window.Chess.cloneState(engine);
+  const piece = next.board[move.from];
+  const color = window.Chess.colorOf(piece);
+  const captured = move.epCapture ? 'p' : next.board[move.to];
+  if (move.epCapture) next.board[move.to + (color === 'w' ? 8 : -8)] = null;
+  next.board[move.from] = null;
+  next.board[move.to] = move.promotion
+    ? (color === 'w' ? move.promotion.toUpperCase() : move.promotion)
+    : piece;
+  if (move.castle) {
+    const home = color === 'w' ? 60 : 4;
+    if (move.castle === 'K') { next.board[home + 1] = next.board[home + 3]; next.board[home + 3] = null; }
+    else { next.board[home - 1] = next.board[home - 4]; next.board[home - 4] = null; }
+  }
+  if (piece === 'K') { next.castling.K = next.castling.Q = false; }
+  if (piece === 'k') { next.castling.k = next.castling.q = false; }
+  const rookHomes = { 63: 'K', 56: 'Q', 7: 'k', 0: 'q' };
+  if (rookHomes[move.from]) next.castling[rookHomes[move.from]] = false;
+  if (rookHomes[move.to]) next.castling[rookHomes[move.to]] = false;
+  next.ep = move.double ? (move.from + move.to) / 2 : null;
+  next.half = (piece.toLowerCase() === 'p' || captured) ? 0 : engine.half + 1;
+  next.full = engine.full + (color === 'b' ? 1 : 0);
+  next.turn = window.Chess.opp(color);
+  return next;
+}
+
+function orderedMoves(engine) {
+  const moves = window.Chess.legalMoves(engine, engine.turn);
+  // Capturas primero (MVV-LVA simple) para que la poda corte más.
+  const scores = new Map(moves.map(m => [m, moveOrderScore(engine, m)]));
+  return moves.sort((a, b) => scores.get(b) - scores.get(a));
+}
+function moveOrderScore(engine, move) {
+  const victim = move.epCapture ? 'p' : engine.board[move.to];
+  let score = move.promotion ? PIECE_VALUES[move.promotion] : 0;
+  if (victim) score += 10 * PIECE_VALUES[victim.toLowerCase()]
+    - PIECE_VALUES[engine.board[move.from].toLowerCase()] / 10;
+  return score;
+}
+
+function minimax(engine, depth, alpha, beta) {
+  if (engine.half >= 100) return 0;
+  if (depth === 0) {
+    // Solo hace falta generar jugadas en la hoja si hay jaque (posible mate).
+    if (window.Chess.inCheck(engine, engine.turn)
+        && window.Chess.legalMoves(engine, engine.turn).length === 0) {
+      return engine.turn === 'w' ? -100000 : 100000;
+    }
+    return evaluateBoard(engine);
+  }
+  const moves = orderedMoves(engine);
+  if (moves.length === 0) {
+    if (window.Chess.inCheck(engine, engine.turn)) {
+      // Mate: peor cuanto antes (prefiere mates más rápidos / resistir más).
+      return engine.turn === 'w' ? -100000 - depth : 100000 + depth;
+    }
+    return 0; // rey ahogado
+  }
+  if (engine.turn === 'w') {
+    let best = -Infinity;
+    for (const move of moves) {
+      best = Math.max(best, minimax(applyEngineMove(engine, move), depth - 1, alpha, beta));
+      alpha = Math.max(alpha, best);
+      if (beta <= alpha) break;
+    }
+    return best;
+  }
+  let best = Infinity;
+  for (const move of moves) {
+    best = Math.min(best, minimax(applyEngineMove(engine, move), depth - 1, alpha, beta));
+    beta = Math.min(beta, best);
+    if (beta <= alpha) break;
+  }
+  return best;
+}
+
+function chooseComputerMove(engine) {
+  const moves = orderedMoves(engine);
+  if (!moves.length) return null;
+  const maximizing = engine.turn === 'w';
+  const scored = moves.map(move => ({
+    move,
+    // Pequeña aleatoriedad: no juega perfecto ni siempre igual.
+    score: minimax(applyEngineMove(engine, move), 2, -Infinity, Infinity)
+      + (Math.random() * 24 - 12),
+  }));
+  const best = maximizing
+    ? Math.max(...scored.map(s => s.score))
+    : Math.min(...scored.map(s => s.score));
+  const nearBest = scored.filter(s => Math.abs(s.score - best) <= 30);
+  return nearBest[Math.floor(Math.random() * nearBest.length)].move;
+}
+
 async function roomAction(action) {
   try {
     const data = await apiCall(`/api/rooms/${session.code}/${action}`, { token: session.token });
@@ -486,6 +758,7 @@ function init() {
   const salaParam = (params.get('sala') || (pathMatch && pathMatch[1]) || '').toUpperCase();
   if (salaParam) $('code-input').value = salaParam;
 
+  $('computer-btn').addEventListener('click', () => startLocalGame('w'));
   $('create-btn').addEventListener('click', createRoom);
   $('join-btn').addEventListener('click', () => {
     const code = $('code-input').value.trim().toUpperCase();
@@ -518,15 +791,22 @@ function init() {
   });
 
   $('resign-btn').addEventListener('click', () => {
-    if (confirm(t('confirmResign'))) roomAction('resign');
+    if (!confirm(t('confirmResign'))) return;
+    if (localGame) localResign(); else roomAction('resign');
   });
-  $('draw-btn').addEventListener('click', () => roomAction('draw-offer'));
+  $('draw-btn').addEventListener('click', () => {
+    if (localGame) localOfferDraw(); else roomAction('draw-offer');
+  });
   $('draw-accept-btn').addEventListener('click', () => roomAction('draw-accept'));
   $('draw-decline-btn').addEventListener('click', () => roomAction('draw-decline'));
-  $('rematch-btn').addEventListener('click', () => roomAction('rematch'));
+  $('rematch-btn').addEventListener('click', () => {
+    if (!localGame) { roomAction('rematch'); return; }
+    if (state.status === 'playing' && localHistory.length && !confirm(t('confirmNewGame'))) return;
+    localNewGame();
+  });
   $('rematch-accept-btn').addEventListener('click', () => roomAction('rematch'));
   $('leave-btn').addEventListener('click', () => {
-    if (confirm(t('confirmLeave'))) leaveRoom();
+    if (localGame || confirm(t('confirmLeave'))) leaveRoom();
   });
 
   // Reconexión automática: si venimos de un enlace de invitación o ya
