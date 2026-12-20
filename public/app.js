@@ -184,7 +184,7 @@ async function joinRoom(code) {
 function enterRoom(data) {
   session = { code: data.code, token: data.token, color: data.color };
   saveSession();
-  history.replaceState(null, '', `/?sala=${data.code}`);
+  history.replaceState(null, '', `/sala/${data.code}`);
   $('home').hidden = true;
   $('game').hidden = false;
   applyState(data.state);
@@ -499,7 +499,7 @@ function init() {
   });
 
   $('copy-link-btn').addEventListener('click', async () => {
-    const link = `${location.origin}/?sala=${session.code}`;
+    const link = `${location.origin}/sala/${session.code}`;
     try {
       await navigator.clipboard.writeText(link);
       $('copy-link-btn').textContent = t('copied');
@@ -509,7 +509,7 @@ function init() {
     }
   });
   $('share-btn').addEventListener('click', async () => {
-    const link = `${location.origin}/?sala=${session.code}`;
+    const link = `${location.origin}/sala/${session.code}`;
     if (navigator.share) {
       try { await navigator.share({ title: 'Jaque Mate', text: t('shareText'), url: link }); } catch { /* cancelado */ }
     } else {

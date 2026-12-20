@@ -165,7 +165,7 @@ async function handleApi(req, res, url) {
     const room = createRoom(body.name);
     return sendJSON(res, 201, {
       code: room.code, token: room.players.w.token, color: 'w',
-      invitePath: `/?sala=${room.code}`,
+      invitePath: `/sala/${room.code}`,
       state: roomView(room, 'w'),
     });
   }
